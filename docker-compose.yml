@@ -1,0 +1,65 @@
+# ============================================================
+# Decision Intelligence Platform — production-ish stack
+#   docker compose up --build
+# ============================================================
+services:
+  backend:
+    build: ./backend
+    environment:
+      - ENVIRONMENT=production
+      - DATABASE_URL=postgresql+psycopg2://di:di_password@postgres:5432/decision_intel
+      - JWT_SECRET=${JWT_SECRET:-change-me-in-production-please-32chars}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-change-me-encryption-key-32bytes!}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8080}
+      - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:8080}
+    volumes:
+      - di_data:/app/data
+      - di_models:/app/models
+      - di_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=di
+      - POSTGRES_PASSWORD=di_password
+      - POSTGRES_DB=decision_intel
+    volumes:
+      - di_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U di"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "${PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+volumes:
+  di_data:
+  di_models:
+  di_uploads:
+  di_db:
